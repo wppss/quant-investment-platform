@@ -1,0 +1,234 @@
+version: '3.9'
+
+services:
+  # ===== 数据库：TimescaleDB（PostgreSQL扩展） =====
+  timescaledb:
+    image: timescale/timescaledb:latest-pg15
+    container_name: qv_timescaledb
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-quantvision}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quantvision_secret_2024}
+      POSTGRES_DB: ${POSTGRES_DB:-quantvision}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - ./data/timescaledb:/var/lib/postgresql/data
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-quantvision}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quantvision_net
+
+  # ===== Redis：缓存 + 消息队列 =====
+  redis:
+    image: redis:7-alpine
+    container_name: qv_redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - ./data/redis:/data
+    command: redis-server --save 60 1 --loglevel warning
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - quantvision_net
+
+  # ===== MinIO：对象存储（模型文件/回测报告） =====
+  minio:
+    image: minio/minio:latest
+    container_name: qv_minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-quantvision}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-quantvision_minio_2024}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - ./data/minio:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - quantvision_net
+
+  # ===== MLflow：ML模型管理 =====
+  mlflow:
+    image: python:3.11-slim
+    container_name: qv_mlflow
+    restart: unless-stopped
+    ports:
+      - "${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - ./data/mlflow:/mlflow
+    command: >
+      sh -c "pip install mlflow boto3 psycopg2-binary -q &&
+             mlflow server
+             --host 0.0.0.0
+             --port 5000
+             --backend-store-uri postgresql://${POSTGRES_USER:-quantvision}:${POSTGRES_PASSWORD:-quantvision_secret_2024}@timescaledb/${POSTGRES_DB:-quantvision}
+             --default-artifact-root s3://mlflow/
+             --artifacts-destination s3://mlflow/"
+    environment:
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-quantvision}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-quantvision_minio_2024}
+    depends_on:
+      - timescaledb
+      - minio
+    networks:
+      - quantvision_net
+
+  # ===== Celery Worker：异步回测任务 =====
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend.Dockerfile
+    container_name: qv_celery_worker
+    restart: unless-stopped
+    command: celery -A tasks worker --loglevel=info --concurrency=4
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quantvision}:${POSTGRES_PASSWORD:-quantvision_secret_2024}@timescaledb/${POSTGRES_DB:-quantvision}
+      REDIS_URL: redis://redis:6379/0
+      TUSHARE_TOKEN: ${TUSHARE_TOKEN}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ALPACA_API_KEY: ${ALPACA_API_KEY}
+      ALPACA_API_SECRET: ${ALPACA_API_SECRET}
+      ALPACA_PAPER: ${ALPACA_PAPER:-true}
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    networks:
+      - quantvision_net
+
+  # ===== 后端 API（FastAPI） =====
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend.Dockerfile
+    container_name: qv_backend
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quantvision}:${POSTGRES_PASSWORD:-quantvision_secret_2024}@timescaledb/${POSTGRES_DB:-quantvision}
+      REDIS_URL: redis://redis:6379/0
+      TUSHARE_TOKEN: ${TUSHARE_TOKEN}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o}
+      ALPACA_API_KEY: ${ALPACA_API_KEY}
+      ALPACA_API_SECRET: ${ALPACA_API_SECRET}
+      ALPACA_PAPER: ${ALPACA_PAPER:-true}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-default_jwt_secret_change_in_prod}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-quantvision}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-quantvision_minio_2024}
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    networks:
+      - quantvision_net
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ===== 前端（React + Nginx） =====
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../docker/frontend.Dockerfile
+    container_name: qv_frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+    networks:
+      - quantvision_net
+
+  # ===== Airflow（数据调度） =====
+  airflow:
+    image: apache/airflow:2.9.1
+    container_name: qv_airflow
+    restart: unless-stopped
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-quantvision}:${POSTGRES_PASSWORD:-quantvision_secret_2024}@timescaledb/${POSTGRES_DB:-quantvision}
+      AIRFLOW__CORE__FERNET_KEY: ''
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+      AIRFLOW__API__AUTH_BACKENDS: 'airflow.api.auth.backend.basic_auth'
+      _AIRFLOW_DB_MIGRATE: 'true'
+      _AIRFLOW_WWW_USER_CREATE: 'true'
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_USERNAME:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_PASSWORD:-admin}
+      TUSHARE_TOKEN: ${TUSHARE_TOKEN}
+      ALPACA_API_KEY: ${ALPACA_API_KEY}
+      ALPACA_API_SECRET: ${ALPACA_API_SECRET}
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    volumes:
+      - ./docker/airflow/dags:/opt/airflow/dags
+      - ./data/airflow:/opt/airflow/logs
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    networks:
+      - quantvision_net
+    command: webserver
+
+  # ===== Prometheus + Grafana：监控 =====
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: qv_prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./data/prometheus:/prometheus
+    networks:
+      - quantvision_net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: qv_grafana
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./data/grafana:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - quantvision_net
+
+networks:
+  quantvision_net:
+    driver: bridge
+
+volumes:
+  timescaledb_data:
+  redis_data:
+  minio_data:
+  mlflow_data:

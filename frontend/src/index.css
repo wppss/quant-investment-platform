@@ -1,0 +1,84 @@
+/* 全局样式 - 深色金融主题 */
+:root {
+  --color-bg: #0d1117;
+  --color-surface: #0f172a;
+  --color-card: #1e293b;
+  --color-border: #334155;
+  --color-primary: #00d4aa;
+  --color-text: #e2e8f0;
+  --color-text-secondary: #94a3b8;
+  --color-up: #22c55e;    /* 上涨 - 绿色（美股习惯）或红色（A股习惯）*/
+  --color-down: #ef4444;
+  --color-up-cn: #ef4444;  /* A股：红涨绿跌 */
+  --color-down-cn: #22c55e;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 滚动条美化 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #1e293b;
+}
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+/* 数字字体（等宽）*/
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+/* 涨跌颜色 */
+.price-up {
+  color: var(--color-up-cn);
+  font-weight: 600;
+}
+.price-down {
+  color: var(--color-down-cn);
+  font-weight: 600;
+}
+.price-neutral {
+  color: var(--color-text-secondary);
+}
+
+/* Ant Design 覆盖 */
+.ant-layout {
+  background: var(--color-bg) !important;
+}
+
+/* 注意：不要用全局 .ant-card 覆盖，会影响 Spin/Modal 等浮层组件的背景 */
+
+.ant-table {
+  background: var(--color-card) !important;
+}
+
+/* 加载动画 */
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.skeleton {
+  animation: pulse 2s ease-in-out infinite;
+  background: var(--color-border);
+  border-radius: 4px;
+}

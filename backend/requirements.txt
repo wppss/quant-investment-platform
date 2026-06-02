@@ -1,0 +1,101 @@
+# ============================
+# QuantVision 后端依赖
+# ============================
+
+# ===== Web 框架 =====
+fastapi==0.110.3
+uvicorn[standard]==0.29.0
+python-multipart==0.0.9
+websockets==12.0
+
+# ===== 认证 =====
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.1.3
+
+# ===== 数据库 =====
+sqlalchemy==2.0.30
+asyncpg==0.29.0              # PostgreSQL异步驱动
+psycopg2-binary==2.9.9       # PostgreSQL同步驱动（Airflow用）
+alembic==1.13.1              # 数据库迁移
+
+# ===== 缓存 / 消息队列 =====
+redis==5.0.4
+celery[redis]==5.3.6
+
+# ===== A股数据源 =====
+akshare==1.14.68             # 东财免费行情数据
+tushare==1.4.16              # Tushare Pro专业数据
+
+# ===== 美股数据源 =====
+yfinance==0.2.38             # Yahoo Finance历史数据
+alpaca-py==0.28.0            # Alpaca Markets API（实时+实盘）
+
+# ===== 数据处理 =====
+pandas==2.2.2
+numpy==1.26.4
+scipy==1.13.0
+
+# ===== 技术分析 =====
+pandas-ta==0.3.14b0          # 50+技术指标计算库
+ta-lib==0.4.28               # TA-Lib（需系统库）
+
+# ===== 回测引擎 =====
+backtrader==1.9.78.123       # 策略回测引擎（保留兼容）
+akquant                      # AKQuant 高性能量化回测框架（Rust 内核）
+
+# ===== AI / ML 框架 =====
+langchain==0.2.11
+langchain-openai==0.1.19
+langchain-core==0.2.27
+openai==1.35.0
+mlflow==2.13.2               # ML模型管理
+
+# ===== 机器学习 =====
+scikit-learn==1.5.0
+xgboost==2.0.3
+lightgbm==4.3.0
+# tensorflow==2.16.1         # LSTM模型（按需安装，较大）
+# torch==2.3.0               # PyTorch（按需安装）
+
+# ===== NLP / 情感分析 =====
+jieba==0.42.1                # 中文分词
+transformers==4.41.2         # Hugging Face模型
+
+# ===== 对象存储 =====
+minio==7.2.7
+boto3==1.34.131              # S3兼容
+
+# ===== 任务调度 =====
+apache-airflow==2.9.1        # （在Airflow容器中安装）
+# celery 已在上方引入
+
+# ===== HTTP客户端 =====
+httpx==0.27.0
+aiohttp==3.9.5
+requests==2.32.3
+
+# ===== 数据验证 =====
+pydantic==2.7.3
+pydantic-settings==2.3.1
+
+# ===== 报告生成 =====
+plotly==5.22.0               # 交互式图表（回测报告）
+reportlab==4.2.0             # PDF报告生成
+openpyxl==3.1.4              # Excel导出
+
+# ===== 日期时间 =====
+python-dateutil==2.9.0
+pytz==2024.1
+pendulum==3.0.0
+
+# ===== 日志与监控 =====
+structlog==24.2.0
+prometheus-fastapi-instrumentator==7.0.0
+sentry-sdk[fastapi]==2.5.0   # 错误监控（可选）
+
+# ===== 其他工具 =====
+python-dotenv==1.0.1
+pyyaml==6.0.1
+ujson==5.10.0
+cryptography==42.0.8
